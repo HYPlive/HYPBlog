@@ -40,6 +40,7 @@ class DraftWorkflowTest {
 		verify(blogs).updateBlog(saved.capture());
 		assertEquals(7L, saved.getValue().getId());
 		assertEquals("正文", saved.getValue().getDescription());
+		assertEquals("https://hyptest.cn/img/1.jpg", saved.getValue().getFirstPicture());
 		assertTrue(saved.getValue().getPublished());
 		assertTrue(saved.getValue().getCommentEnabled());
 		assertTrue(saved.getValue().getTop());

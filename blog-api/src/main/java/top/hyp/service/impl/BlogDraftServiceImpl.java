@@ -13,6 +13,7 @@ import top.hyp.exception.PersistenceException;
 import top.hyp.mapper.BlogDraftMapper;
 import top.hyp.service.BlogDraftService;
 import top.hyp.service.CategoryService;
+import top.hyp.service.PublicationDefaults;
 import top.hyp.service.TagService;
 import top.hyp.util.StringUtils;
 
@@ -84,12 +85,10 @@ public class BlogDraftServiceImpl implements BlogDraftService {
 		if (StringUtils.isEmpty(blog.getTitle())) {
 			blog.setTitle("未命名草稿");
 		}
-		if (blog.getFirstPicture() == null) {
-			blog.setFirstPicture("");
-		}
 		if (blog.getContent() == null) {
 			blog.setContent("");
 		}
+		PublicationDefaults.applyFirstPicture(blog);
 		if (blog.getDescription() == null) {
 			blog.setDescription("");
 		}

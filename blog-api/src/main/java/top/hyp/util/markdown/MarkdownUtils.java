@@ -6,6 +6,9 @@ import org.commonmark.ext.gfm.tables.TableBlock;
 import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.ext.heading.anchor.HeadingAnchorExtension;
 import org.commonmark.ext.task.list.items.TaskListItemsExtension;
+import org.commonmark.node.AbstractVisitor;
+import org.commonmark.node.HtmlBlock;
+import org.commonmark.node.HtmlInline;
 import org.commonmark.node.Image;
 import org.commonmark.node.Link;
 import org.commonmark.node.Node;
@@ -165,15 +168,40 @@ public class MarkdownUtils {
 		if (markdown == null || "".equals(markdown)) {
 			return "";
 		}
-		Matcher m = Pattern.compile("!\\[[^\\]]*\\]\\(([^)\\s]+)\\)").matcher(markdown);
-		if (m.find()) {
-			return m.group(1);
+		// 按正文顺序处理 Markdown 和 HTML 图片，忽略代码示例。
+		FirstImageVisitor visitor = new FirstImageVisitor();
+		parser.parse(markdown).accept(visitor);
+		return visitor.url;
+	}
+
+	private static class FirstImageVisitor extends AbstractVisitor {
+		private static final Pattern IMG = Pattern.compile(
+				"(?i)<img\\b[^>]*?\\ssrc\\s*=\\s*([\"'])([^>]*?)\\1");
+		private String url = "";
+
+		@Override
+		public void visit(Image image) {
+			if (url.isEmpty()) {
+				url = image.getDestination().trim();
+			}
 		}
-		m = Pattern.compile("<img[^>]+src=[\"']([^\"']+)[\"']").matcher(markdown);
-		if (m.find()) {
-			return m.group(1);
+
+		@Override
+		public void visit(HtmlInline html) {
+			findImage(html.getLiteral());
 		}
-		return "";
+
+		@Override
+		public void visit(HtmlBlock html) {
+			findImage(html.getLiteral());
+		}
+
+		private void findImage(String html) {
+			Matcher matcher = IMG.matcher(html);
+			while (url.isEmpty() && matcher.find()) {
+				url = matcher.group(2).trim();
+			}
+		}
 	}
 
 	public static void main(String[] args) {
