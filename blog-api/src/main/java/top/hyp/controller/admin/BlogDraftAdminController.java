@@ -17,6 +17,7 @@ import top.hyp.entity.Category;
 import top.hyp.model.vo.Result;
 import top.hyp.service.BlogDraftService;
 import top.hyp.service.CategoryService;
+import top.hyp.service.DraftWorkflow;
 
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +30,26 @@ public class BlogDraftAdminController {
 	BlogDraftService blogDraftService;
 	@Autowired
 	CategoryService categoryService;
+	@Autowired
+	DraftWorkflow workflow;
+
+	@PostMapping("/draft/snapshot")
+	public Result snapshot(@RequestParam Long id) {
+		Blog draft = blogDraftService.getDraftById(id);
+		Map<String, Object> data = new HashMap<>();
+		data.put("draft", draft);
+		data.put("version", workflow.version(draft));
+		return Result.ok("获取成功", data);
+	}
+
+	@OperationLogger("发布草稿")
+	@PostMapping("/draft/publish")
+	public Result publish(@RequestParam Long id, @RequestParam String version,
+	                      @RequestParam boolean commentEnabled, @RequestParam boolean recommend,
+	                      @RequestParam boolean top) {
+		workflow.publish(id, version, commentEnabled, recommend, top);
+		return Result.ok("发布成功", id);
+	}
 
 	@GetMapping("/drafts")
 	public Result drafts(@RequestParam(defaultValue = "") String title,
@@ -55,13 +76,18 @@ public class BlogDraftAdminController {
 	@PostMapping("/draft")
 	public Result saveDraft(@RequestBody top.hyp.model.dto.Blog blog) {
 		blogDraftService.saveDraft(blog);
-		return Result.ok("草稿保存成功");
+		return Result.ok("草稿保存成功", blog.getId());
 	}
 
 	@OperationLogger("更新草稿")
 	@PutMapping("/draft")
-	public Result updateDraft(@RequestBody top.hyp.model.dto.Blog blog) {
-		blogDraftService.updateDraft(blog);
+	public Result updateDraft(@RequestBody top.hyp.model.dto.Blog blog,
+	                          @RequestParam(required = false) String version) {
+		if (version == null) {
+			blogDraftService.updateDraft(blog);
+		} else {
+			workflow.update(blog, version);
+		}
 		return Result.ok("草稿更新成功");
 	}
 

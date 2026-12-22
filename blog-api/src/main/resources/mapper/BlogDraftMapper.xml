@@ -48,13 +48,19 @@
         </where>
     </select>
 
-    <select id="getDraftById" resultMap="blogDraft">
+    <sql id="draftDetail">
         select b.id, b.title, b.first_picture, b.content, b.description, b.is_recommend, b.is_published, b.is_appreciation,
         b.is_comment_enabled, b.is_top, b.create_time, b.update_time, b.views, b.words, b.read_time, b.password, b.status,
         c.id as category_id, c.category_name,
         bt.tag_id as tag_id, t.tag_name as tag_name, t.color
         from (((blog as b left join category as c on b.category_id=c.id) left join blog_tag as bt on b.id=bt.blog_id) left join tag as t on bt.tag_id=t.id)
         where b.id=#{id} and b.status='DRAFT'
+    </sql>
+    <select id="getDraftById" resultMap="blogDraft">
+        <include refid="draftDetail"/>
+    </select>
+    <select id="lockDraft" resultMap="blogDraft">
+        <include refid="draftDetail"/> for update
     </select>
 
     <insert id="saveDraft" parameterType="top.hyp.model.dto.Blog" useGeneratedKeys="true" keyProperty="id">

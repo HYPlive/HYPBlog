@@ -24,7 +24,7 @@ import top.hyp.service.CategoryService;
 import top.hyp.service.CommentService;
 import top.hyp.service.TagService;
 import top.hyp.util.StringUtils;
-import top.hyp.util.markdown.MarkdownUtils;
+import top.hyp.service.PublicationDefaults;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -40,7 +40,6 @@ import java.util.Map;
 @RestController
 @RequestMapping("/admin")
 public class BlogAdminController {
-	private static final String DEFAULT_FIRST_PICTURE = "https://hyptest.cn/img/1.jpg";
 
 	@Autowired
 	BlogService blogService;
@@ -197,16 +196,7 @@ public class BlogAdminController {
 			return Result.error("参数有误");
 		}
 
-		//描述为空时，取第一个正文段落作为描述
-		if (StringUtils.isEmpty(blog.getDescription())) {
-			blog.setDescription(MarkdownUtils.markdownToDescription(blog.getContent(), 200));
-		}
-
-		//首图为空时，取正文第一张图片，没有则用默认图
-		if (StringUtils.isEmpty(blog.getFirstPicture())) {
-			String firstImage = MarkdownUtils.markdownToFirstImage(blog.getContent());
-			blog.setFirstPicture(StringUtils.isEmpty(firstImage) ? DEFAULT_FIRST_PICTURE : firstImage);
-		}
+		PublicationDefaults.apply(blog);
 
 		//处理分类
 		Object cate = blog.getCate();

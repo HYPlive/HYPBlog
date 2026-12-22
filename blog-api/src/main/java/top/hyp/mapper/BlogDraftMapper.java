@@ -14,6 +14,8 @@ public interface BlogDraftMapper {
 
 	Blog getDraftById(Long id);
 
+	Blog lockDraft(Long id);
+
 	int saveDraft(top.hyp.model.dto.Blog blog);
 
 	int updateDraft(top.hyp.model.dto.Blog blog);

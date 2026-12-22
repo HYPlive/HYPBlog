@@ -1,0 +1,5 @@
+[mcp_servers.hypblog]
+command = "node"
+args = ["blog-mcp/server.js"]
+env_vars = ["HYPBLOG_ADMIN_URL", "HYPBLOG_TOKEN"]
+tool_timeout_sec = 180
