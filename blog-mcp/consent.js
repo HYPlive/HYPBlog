@@ -24,6 +24,7 @@ export function showConsent(res, request, nonce) {
     )
     .join('')
   const styleNonce = randomBytes(16).toString('base64')
+  res.set('Referrer-Policy', 'strict-origin')
   // 部分浏览器会对表单提交后的 303 重定向继续应用 form-action。
   const callbackOrigin = new URL(params.redirectUri).origin
   res.set(

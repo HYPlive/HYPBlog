@@ -51,6 +51,12 @@ blog-view/dist/
 ### Upload ###
 /upload/
 
+### Local documentation ###
+/docs/
+
+### Codex ###
+/.codex/config.toml
+
 ### Deployment secrets ###
 deploy/compose/.env
 deploy/compose/api.env

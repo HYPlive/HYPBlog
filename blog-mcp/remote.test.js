@@ -104,12 +104,18 @@ test('HTTP discovery, consent, PKCE, isolated MCP clients, refresh and revocatio
       state: 'abc'
     })
     const page = await request('/authorize?' + query)
+    assert.equal(page.headers.get('referrer-policy'), 'strict-origin')
     assert.equal(page.status, 200)
     const nonce = (await page.text()).match(/name="nonce" value="([^"]+)"/)[1]
     const cookie = page.headers.get('set-cookie').split(';')[0]
     const form = new URLSearchParams({ username, password: 'fixture', nonce, decision })
     for (const s of scope.split(' ')) form.append('scope', s)
-    assert.equal((await post('/consent', form, { origin })).status, 403)
+    if (username === 'alice' && decision === 'allow') {
+      assert.equal((await post('/consent', form, { origin })).status, 403)
+      for (const source of ['null', 'https://other.example']) {
+        assert.equal((await post('/consent', form, { origin: source, cookie })).status, 403)
+      }
+    }
     const response = await post('/consent', form, { origin, cookie })
     if (username === 'visitor') return assert.equal(response.status, 403)
     assert.equal(response.status, 303)
