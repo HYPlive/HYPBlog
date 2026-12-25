@@ -6,6 +6,7 @@ import top.hyp.entity.Category;
 import top.hyp.mapper.BlogDraftMapper;
 import top.hyp.model.dto.Blog;
 import top.hyp.service.CategoryService;
+import top.hyp.service.PublishSettingsService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
@@ -17,11 +18,27 @@ class BlogDraftServiceTest {
 	@BeforeEach
 	void setUp() {
 		service.blogDraftMapper = mock(BlogDraftMapper.class);
+		service.publishSettings = mock(PublishSettingsService.class);
+		when(service.publishSettings.current()).thenReturn(new PublishSettingsService.Settings(false, false, false, false, 1));
 		service.categoryService = mock(CategoryService.class);
 		when(service.categoryService.getCategoryByName("未分类")).thenReturn(new Category());
 		when(service.blogDraftMapper.saveDraft(draft)).thenReturn(1);
 		when(service.blogDraftMapper.updateDraft(draft)).thenReturn(1);
 		draft.setId(7L);
+	}
+
+	@Test
+	void defaultsOnlyMissingOptionsOnCreation() {
+		draft.setAppreciation(true);
+		draft.setTop(true);
+		service.saveDraft(draft);
+		assertEquals(true, draft.getAppreciation());
+		assertEquals(true, draft.getTop());
+		assertEquals(false, draft.getRecommend());
+		assertEquals(false, draft.getCommentEnabled());
+		draft.setCommentEnabled(true);
+		service.updateDraft(draft);
+		assertEquals(true, draft.getCommentEnabled());
 	}
 
 	@Test

@@ -1,3 +1,4 @@
+import { attachAudit } from './audit.js'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { randomUUID } from 'node:crypto'
@@ -12,6 +13,7 @@ import { permissions } from './consent.js'
 export function createHttpApp({
   origin,
   base,
+  internalKey,
   redirects = [],
   browserOrigins = [],
   behindProxy = false
@@ -49,8 +51,10 @@ export function createHttpApp({
   }
   const provider = createProvider({
     base,
+    internalKey,
     resource,
     redirects,
+    // 撤销或刷新只影响当前授权下的会话。同一客户端可能还有其他独立授权。
     onRevoke: (grantId) => {
       for (const [id, entry] of sessions) if (entry.grantId === grantId) close(id)
     }
@@ -136,6 +140,13 @@ export function createHttpApp({
         const entry = sessions.get(sessionId)
         // 会话 ID 不能替代 Bearer 令牌，也不能被另一份有效授权复用。
         if (!entry || entry.grantId !== extra.grantId) return res.sendStatus(404)
+        // 工具列表在初始化时按权限生成。后台调整权限后让客户端重新发现工具。
+        if (entry.scopes !== JSON.stringify(scopes)) {
+          close(sessionId)
+          return res.sendStatus(404)
+        }
+        // 每次请求按最新开关更新工具列表，已建立的会话也受限制。
+        entry.syncTools(extra.enabledTools, extra.publishPolicy)
         entry.lastSeen = Date.now()
         return entry.transport.handleRequest(req, res, req.body)
       }
@@ -143,25 +154,31 @@ export function createHttpApp({
         return res.status(400).send('Initialize first')
       if (sessions.size >= 200) return res.sendStatus(503)
 
-      const { server } = createBlogServer({
+      const { server, syncTools, toolState } = createBlogServer({
         base,
         scopes,
         publicOrigin: issuerUrl.origin,
-        getToken: () => provider.backendToken(token)
+        internalKey,
+        // 持久化模式转发 MCP 访问令牌，由 Java 再次检查权限；兼容模式从内存取博客 JWT。
+        getToken: () => internalKey ? token : provider.backendToken(token)
       })
+      syncTools(extra.enabledTools, extra.publishPolicy)
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: randomUUID,
         onsessioninitialized: (id) =>
           sessions.set(id, {
+            syncTools,
             server,
             transport,
             expiresAt,
             grantId: extra.grantId,
+            scopes: JSON.stringify(scopes),
             lastSeen: Date.now()
           })
       })
       transport.onclose = () => sessions.delete(transport.sessionId)
       await server.connect(transport)
+      if (internalKey) attachAudit(transport, { base, internalKey, grantId: extra.grantId, toolState })
       await transport.handleRequest(req, res, req.body)
       if (!transport.sessionId) await server.close()
     }

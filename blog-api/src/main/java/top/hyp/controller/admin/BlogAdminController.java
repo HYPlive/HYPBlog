@@ -25,6 +25,7 @@ import top.hyp.service.CommentService;
 import top.hyp.service.TagService;
 import top.hyp.util.StringUtils;
 import top.hyp.service.PublicationDefaults;
+import top.hyp.service.PublishSettingsService;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -43,6 +44,10 @@ public class BlogAdminController {
 
 	@Autowired
 	BlogService blogService;
+	@Autowired
+	PublishSettingsService publishSettings;
+	@Autowired
+	top.hyp.mapper.BlogDraftMapper draftMapper;
 	@Autowired
 	CategoryService categoryService;
 	@Autowired
@@ -167,6 +172,15 @@ public class BlogAdminController {
 	@OperationLogger("发布博客")
 	@PostMapping("/blog")
 	public Result saveBlog(@RequestBody top.hyp.model.dto.Blog blog) {
+		// 直接新建文章与保存草稿共用配置；私密文章沿用 CMS 的关闭语义。
+		if (Boolean.TRUE.equals(blog.getPublished())) {
+			publishSettings.current().fillMissing(blog);
+		} else {
+			blog.setAppreciation(false);
+			blog.setRecommend(false);
+			blog.setCommentEnabled(false);
+			blog.setTop(false);
+		}
 		return getResult(blog, "save");
 	}
 
@@ -179,6 +193,10 @@ public class BlogAdminController {
 	@OperationLogger("更新博客")
 	@PutMapping("/blog")
 	public Result updateBlog(@RequestBody top.hyp.model.dto.Blog blog) {
+		// 旧编辑器曾用普通文章更新接口发布草稿。必须先走版本校验，避免覆盖 MCP 的最新修改。
+		if (draftMapper.getDraftById(blog.getId()) != null) {
+			return Result.create(409, "请刷新草稿编辑页后再发布");
+		}
 		return getResult(blog, "update");
 	}
 

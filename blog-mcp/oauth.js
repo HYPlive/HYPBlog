@@ -8,6 +8,7 @@ import {
   InvalidTokenError
 } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import { permissions, showConsent } from './consent.js'
+import { persistentStore } from './persistence.js'
 
 const now = () => Math.floor(Date.now() / 1000)
 const secret = () => randomBytes(32).toString('base64url')
@@ -32,8 +33,10 @@ async function login(base, username, password) {
   return { jwt, expiresAt: Math.min(exp, now() + 7 * 86400) }
 }
 
-// 单实例授权服务。重启时丢弃全部登录状态，不把管理员 JWT 或密码落盘。
-export function createProvider({ base, resource, redirects, onRevoke }) {
+// 授权表单和一次性授权码只在进程内存中存活。配置服务密钥时，长期记录交给 Java。
+export function createProvider({ base, resource, redirects, onRevoke, internalKey }) {
+  // 启动时选定存储方式。持久化模式只用本地 Map 暂存待确认请求和一次性授权码。
+  const store = internalKey ? persistentStore(base, internalKey, onRevoke) : null
   const clients = new Map()
   const pending = new Map()
   const codes = new Map()
@@ -94,7 +97,7 @@ export function createProvider({ base, resource, redirects, onRevoke }) {
 
   return {
     clientsStore: {
-      getClient: (id) => clients.get(id),
+      getClient: (id) => store ? store.client(id) : clients.get(id),
       registerClient(client) {
         if (
           !client.redirect_uris.length ||
@@ -126,6 +129,7 @@ export function createProvider({ base, resource, redirects, onRevoke }) {
           client_id_issued_at: now(),
           token_endpoint_auth_method: client.token_endpoint_auth_method ?? 'client_secret_post'
         }
+        if (store) return store.register(registered)
         clients.set(registered.client_id, registered)
         return registered
       }
@@ -207,7 +211,9 @@ export function createProvider({ base, resource, redirects, onRevoke }) {
       const record = codes.get(code)
       checkClient(record, client)
       if (redirectUri !== record.redirectUri) throw new InvalidGrantError('Callback mismatch')
+      // 先消费授权码，再等待 Java 完成签发，避免并发请求重复兑换同一个授权码。
       codes.delete(code)
+      if (store) return store.grant(record)
       return issue({
         ...record.account,
         id: randomUUID(),
@@ -216,8 +222,10 @@ export function createProvider({ base, resource, redirects, onRevoke }) {
       })
     },
 
+    // SDK 收到 refresh_token 请求后调用此方法。持久化模式由 Java 在同一事务中完成轮换和重放检测。
     exchangeRefreshToken(client, token, scopes, target) {
       checkResource(target)
+      if (store) return store.refresh(client.client_id, token, scopes)
       const replay = used.get(token)
       if (replay?.clientId === client.client_id) revoke(replay)
       const grant = refresh.get(token)
@@ -233,7 +241,9 @@ export function createProvider({ base, resource, redirects, onRevoke }) {
       return issue(grant)
     },
 
-    verifyAccessToken(token) {
+    // 按当前令牌查询授权，Node 重启后无需恢复上次进程的 HTTP 会话。
+    async verifyAccessToken(token) {
+      if (store) return { ...(await store.verify(token)), resource }
       const grant = getGrant(token)
       return {
         token,
@@ -250,6 +260,7 @@ export function createProvider({ base, resource, redirects, onRevoke }) {
     },
 
     revokeToken(client, { token }) {
+      if (store) return store.revoke(client.client_id, token)
       const grant = access.get(token) || refresh.get(token)
       if (grant?.clientId === client.client_id) revoke(grant)
     },

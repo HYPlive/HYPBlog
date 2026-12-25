@@ -18,6 +18,7 @@ import top.hyp.model.vo.Result;
 import top.hyp.service.BlogDraftService;
 import top.hyp.service.CategoryService;
 import top.hyp.service.DraftWorkflow;
+import top.hyp.model.dto.PublishOptions;
 
 import java.util.HashMap;
 import java.util.List;
@@ -33,7 +34,10 @@ public class BlogDraftAdminController {
 	@Autowired
 	DraftWorkflow workflow;
 
-	@PostMapping("/draft/snapshot")
+	// CMS 访客只允许 GET 查看，MCP 沿用已授权的 POST 路径。
+	@RequestMapping(value = "/draft/snapshot", method = {
+			org.springframework.web.bind.annotation.RequestMethod.GET,
+			org.springframework.web.bind.annotation.RequestMethod.POST})
 	public Result snapshot(@RequestParam Long id) {
 		Blog draft = blogDraftService.getDraftById(id);
 		Map<String, Object> data = new HashMap<>();
@@ -45,10 +49,16 @@ public class BlogDraftAdminController {
 	@OperationLogger("发布草稿")
 	@PostMapping("/draft/publish")
 	public Result publish(@RequestParam Long id, @RequestParam String version,
-	                      @RequestParam boolean commentEnabled, @RequestParam boolean recommend,
-	                      @RequestParam boolean top) {
-		workflow.publish(id, version, commentEnabled, recommend, top);
+	                      PublishOptions options) {
+		workflow.publish(id, version, options);
 		return Result.ok("发布成功", id);
+	}
+
+	// CMS 提交编辑器全文和可见性。MCP 的发布权限只能发布已有版本，不能借此改写正文。
+	@PostMapping("/draft/finish")
+	public Result finish(@RequestBody top.hyp.model.dto.Blog blog, @RequestParam String version) {
+		workflow.finishEdited(blog, version);
+		return Result.ok("保存成功", blog.getId());
 	}
 
 	@GetMapping("/drafts")
@@ -82,12 +92,8 @@ public class BlogDraftAdminController {
 	@OperationLogger("更新草稿")
 	@PutMapping("/draft")
 	public Result updateDraft(@RequestBody top.hyp.model.dto.Blog blog,
-	                          @RequestParam(required = false) String version) {
-		if (version == null) {
-			blogDraftService.updateDraft(blog);
-		} else {
-			workflow.update(blog, version);
-		}
+	                          @RequestParam String version) {
+		workflow.update(blog, version);
 		return Result.ok("草稿更新成功");
 	}
 

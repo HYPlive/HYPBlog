@@ -4,7 +4,7 @@ export const permissions = {
   'blog:read': '读取文章（含非公开内容）',
   'draft:read': '读取草稿全文',
   'draft:write': '创建草稿，配合草稿读取权限可修改草稿',
-  'blog:publish': '允许申请公开发布草稿（需要草稿读取权限）'
+  'blog:publish': '允许公开发布草稿（需要草稿读取权限）'
 }
 
 function escape(value) {
@@ -56,7 +56,7 @@ button:first-child{background:#13645b;color:white;margin-right:12px}
 <label>博客管理员账号<input class="field" name="username" autocomplete="username" required maxlength="128"></label>
 <label>密码<input class="field" type="password" name="password" autocomplete="current-password" required maxlength="512"></label>
 <fieldset><legend>允许的操作</legend>${choices}</fieldset>
-<p>授权包含查询分类和标签。发布确认由客户端展示，请只向可信应用授权发布。登录信息由本服务转交博客后台，应用只获得授权令牌。</p>
+<p>授权包含查询分类和标签。数据库模式下，新授权默认禁止发布。管理员可在「授权应用」中单独开启直接发布或要求人工审核。</p>
 <button name="decision" value="allow">登录并授权</button><button name="decision" value="deny" formnovalidate>拒绝</button>
 </form></main></html>`)
 }

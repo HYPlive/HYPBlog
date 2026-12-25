@@ -6,6 +6,15 @@ export function isExternal(path) {
   return /^(https?:|mailto:|tel:)/.test(path)
 }
 
+// 仅用于菜单展示与路由守卫，管理接口的授权由 Spring Security 独立校验。
+export function isAdmin() {
+  try {
+    return JSON.parse(window.localStorage.getItem('user') || '{}').role === 'ROLE_admin'
+  } catch {
+    return false
+  }
+}
+
 /**
  * https://developer.mozilla.org/zh-CN/docs/Web/HTML/Element/img
  * @param {string} fileName

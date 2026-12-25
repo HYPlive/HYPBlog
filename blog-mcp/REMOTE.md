@@ -22,13 +22,28 @@ Invoke-RestMethod http://127.0.0.1:3100/.well-known/oauth-authorization-server
 
 默认 MCP 地址为 http://127.0.0.1:3100/mcp 。未登录访问应返回 401 和 WWW-Authenticate。健康检查只验证进程，不验证后台或账户。此时可使用配置了 OAuth 的客户端连接本机服务。实际登录需要先启动带草稿快照接口的 blog-api，从服务所在主机能访问 http://127.0.0.1:8090/admin 。本地 STDIO 仍使用 node server.js，两个入口不能互换。
 
+## OAuth 持久化
+
+先执行 `docs/sql/2026-12-24-mcp-management-up.sql`。该目录已由 Git 忽略，新环境请另外携带迁移脚本。使用相同配置启动新版 Java 和 Node，Node 日志应显示 `OAuth: MySQL via blog-api`。不配置密钥时继续使用旧内存模式。持久化模式下数据库故障不会降级到内存。
+
+- 开发环境使用同一系统用户的 `~/.hypblog/mcp-dev.key`。本机默认地址为 `http://127.0.0.1:3100`，Java 仅在 dev 且非 prod 时读取文件。文件保存一次生成的随机服务密钥，限制为本人可读，不要提交或作为附件分享。
+- 生产环境在两个进程中分别注入同一份独立的 `MCP_INTERNAL_KEY`（至少 32 字节随机数据经 Base64 编码）和相同的 `MCP_PUBLIC_ORIGIN`，例如 `https://mcp.example.com`。使用服务管理器的受限环境文件。不要使用开发密钥、博客密码或 JWT 作为服务密钥。Java 与 MCP 必须同机，Java 的 /internal/mcp/ 路径不要代理到公网。
+- 首次迁移时需重新授权一次。客户端注册、授权及令牌摘要存储在 MySQL，授权表单、一次性授权码和 HTTP 会话仍在内存中。进程重启后客户端需重新初始化 HTTP 会话，已完成且未过期的授权可以继续使用。更换服务密钥后，使用 client_secret_post 的应用需要重新注册。
+- 在 blog-api 目录用 PowerShell 执行 `$env:HYPBLOG_MCP_IT='1'; mvn "-Dtest=McpPersistenceIT" test` 可进行集成测试。需要本地 dev 数据库账号能创建和删除临时库，以及已安装 Node 依赖。测试只在随机命名的独立库内创建模拟用户和授权，完成后删除该库。
+
+## 工具自动同步
+
+基础表建立后执行一次 `blog-api/sql/2026-12-25-mcp-tool-sync-up.sql`。先启动新版 Java 后端，再启动 Node。持久化模式启动时向同机 Java 服务提交全量清单，同步失败时停止启动。共用数据库的实例应部署同一份工具定义。
+
+在 `blog-mcp/blog.js` 的 `register` 调用中定义名称、显示名、风险、权限组、描述、参数和处理函数。新增业务接口仍需配置 Java 路径和权限校验。重启 Node 后在 CMS 工具管理中启用。更新描述保留开关，风险升级、权限声明变化和重新上线需要重新启用。下线记录保留历史 ID。
+
 ## 手动发布
 
 1. 在 blog-api 目录执行 mvn "-Dtest=DraftWorkflowTest" package。备份旧版本，用平时的上传方式部署 target/blog-api-0.0.1.jar。检查生产配置和外部密钥，按原方式指定 prod 启动，确认已有草稿 status 字段。请勿公开 JAR 内的配置或把生产配置发给 AI。
 2. 如需重新打包 MCP，在仓库根目录执行以下命令。只打包远程服务必需的文件。
 
 ```powershell
-tar -czf blog-api/target/blog-mcp-remote.tar.gz -C blog-mcp package.json package-lock.json remote.js http.js oauth.js consent.js blog.js REMOTE.md
+tar -czf blog-api/target/blog-mcp-remote.tar.gz -C blog-mcp package.json package-lock.json remote.js http.js oauth.js persistence.js consent.js blog.js audit.js REMOTE.md
 ```
 
 3. 上传 blog-mcp-remote.tar.gz 到服务器。以下示例假定已建立 /opt/hypblog-mcp 目录，并由普通部署用户拥有。在该目录解压并安装锁定版本依赖。
@@ -119,7 +134,9 @@ tool_timeout_sec = 180
 | blog:read | 已完成文章列表和全文，包含非公开文章 |
 | draft:read | 草稿列表及快照 |
 | draft:write | 创建草稿。修改还需 draft:read |
-| blog:publish | 申请公开发布。还需 draft:read 和客户端表单确认 |
+| blog:publish | 还需 draft:read 和发布策略许可。新授权默认禁止发布。 |
+
+数据库模式升级前先执行 `blog-api/sql/2026-12-25-mcp-publish-policy-up.sql` 一次，已有发布权限的有效授权保留直接发布。新安装在 MCP 基础建表后执行同一脚本。管理入口为 CMS → MCP 管理 → 授权应用 → 发布策略。审批发布由管理员进入草稿箱手动发布。撤掉发布权限会重置策略。回滚脚本会先移除受限授权的发布 Scope，避免旧版恢复直接发布。
 
 任一授权都包括分类标签查询。无 scope 请求默认只读文章。表单默认只勾选申请的读取权限。授予 blog:read 和 draft:write 时还可使用 write_blog 模板。远程模式没有 temporary_auth。仅将发布权授予可信客户端。客户端表单不能证明真人身份，未实现独立后台审批，不支持表单时请在 CMS 手动发布。
 
@@ -127,6 +144,6 @@ tool_timeout_sec = 180
 
 - 使用已安装的官方 SDK（协议版本 2025-11-25），支持授权码、PKCE S256、动态注册、resource 绑定、刷新令牌轮换和 /revoke。客户端需支持 Streamable HTTP、OAuth 动态注册和资源标识，授权和换令牌使用完整 MCP URL。支持 none 或 client_secret_post；尚未接入 CIMD 或任意第三方登录服务。
 - 管理员密码只转交博客登录接口，后端返回的 JWT 保留在当前授权服务内存中。对外签发独立的不透明令牌，访问令牌最多 15 分钟，刷新期限不超过博客 JWT 有效期和 7 天。刷新或撤销后旧 MCP 会话关闭，客户端应重新初始化。清除客户端缓存不等同于调用 /revoke。
-- 单实例运行，不启用 cluster 或多副本。进程重启会清空动态注册、授权和会话。客户端缓存旧注册信息时报 invalid_client，请移除旧连接并重新添加、授权。客户端注册信息最多保留 30 天。持久化授权管理、后台审计、跨客户端幂等和服务端审批留待后续。
-- 远程服务以管理员 JWT 调用后端，Scope 由 MCP 层执行，后台只看到管理员身份。将该进程当作受信任的管理组件，禁止向非信任方开放运行权限。上线前使用测试账号或测试环境核验真实客户端授权和发布确认。
+- 单实例运行，客户端注册有效期 30 天。内存模式重启会清空授权，客户端缓存旧注册信息时报 invalid_client，请移除旧连接并重新添加、授权。
+- 持久化模式只在首次交换授权码时验证管理员 JWT。后续工具调用由 Java 复核服务密钥、访问令牌、当前用户角色、授权范围和请求路径。后台管理页面、审计、跨客户端幂等和独立审批留待后续。
 

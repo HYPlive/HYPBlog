@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="top.hyp.mapper.McpGrantMapper">
+    <!-- 授权到期无需依赖定时任务回写。列表筛选和详情共用同一套状态判定。 -->
+    <sql id="effectiveStatus">
+        CASE
+            WHEN a.status = 'REVOKED' THEN 'REVOKED'
+            WHEN a.status = 'EXPIRED' OR c.status = 'EXPIRED'
+                OR LEAST(a.expire_time, c.expire_time) &lt;= NOW(3) THEN 'EXPIRED'
+            WHEN c.status = 'DISABLED' OR BINARY u.role != 'ROLE_admin' THEN 'DISABLED'
+            ELSE 'ACTIVE'
+        END
+    </sql>
+
+    <!-- 与授权应用列表共用有效性规则，已过期但尚未回写状态的记录也会排除。 -->
+    <select id="countActive" resultType="long">
+        SELECT COUNT(*) FROM mcp_authorization a
+        JOIN mcp_client c ON c.client_id = a.client_id
+        JOIN `user` u ON u.id = a.user_id
+        WHERE <include refid="effectiveStatus"/> = 'ACTIVE'
+    </select>
+
+    <sql id="grantView">
+        SELECT a.id, a.version, a.grant_id, a.client_id, c.client_name, u.username,
+               a.remark, a.publish_policy, a.resource, a.auth_time, a.last_used_time, a.expire_time,
+               c.expire_time AS client_expire_time, a.revoke_time, a.revoke_reason,
+               CAST(a.scopes AS CHAR) AS scopes_json,
+               CAST(a.original_scopes AS CHAR) AS original_scopes_json,
+               <include refid="effectiveStatus"/> AS status
+        FROM mcp_authorization a
+        JOIN mcp_client c ON c.client_id = a.client_id
+        JOIN `user` u ON u.id = a.user_id
+    </sql>
+
+    <select id="list" resultType="top.hyp.model.vo.McpGrantView">
+        <include refid="grantView"/>
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (LOCATE(#{keyword}, c.client_name) > 0 OR LOCATE(#{keyword}, a.remark) > 0)
+            </if>
+            <if test="status != null and status != ''">
+                AND <include refid="effectiveStatus"/> = #{status}
+            </if>
+        </where>
+        ORDER BY a.auth_time DESC, a.id DESC
+    </select>
+
+    <select id="find" resultType="top.hyp.model.vo.McpGrantView">
+        <include refid="grantView"/>
+        WHERE a.id = #{id}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <update id="updateRemark">
+        UPDATE mcp_authorization SET remark = #{remark}, version = version + 1 WHERE id = #{id}
+    </update>
+
+    <update id="updateScopes">
+        UPDATE mcp_authorization SET scopes = #{scopes},
+        <if test="!canPublish">publish_policy = 'DISABLED',</if>
+        version = version + 1 WHERE id = #{id}
+    </update>
+
+    <update id="updatePublishPolicy">
+        UPDATE mcp_authorization SET publish_policy = #{policy}, version = version + 1 WHERE id = #{id}
+    </update>
+</mapper>

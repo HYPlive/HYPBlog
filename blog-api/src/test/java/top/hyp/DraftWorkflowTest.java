@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import top.hyp.entity.Blog;
+import top.hyp.model.dto.PublishOptions;
 import top.hyp.entity.Category;
 import top.hyp.entity.Tag;
 import top.hyp.exception.PersistenceException;
@@ -35,16 +36,32 @@ class DraftWorkflowTest {
 	@Test
 	void publishesExistingRowWithDefaults() {
 		Blog draft = draft();
-		workflow.publish(7L, workflow.version(draft), true, false, true);
+		draft.setAppreciation(true);
+		draft.setRecommend(true);
+		PublishOptions options = new PublishOptions();
+		options.setCommentEnabled(true);
+		options.setRecommend(false);
+		options.setTop(true);
+		workflow.publish(7L, workflow.version(draft), options);
 		ArgumentCaptor<top.hyp.model.dto.Blog> saved = ArgumentCaptor.forClass(top.hyp.model.dto.Blog.class);
 		verify(blogs).updateBlog(saved.capture());
 		assertEquals(7L, saved.getValue().getId());
 		assertEquals("正文", saved.getValue().getDescription());
 		assertEquals("https://hyptest.cn/img/1.jpg", saved.getValue().getFirstPicture());
 		assertTrue(saved.getValue().getPublished());
+		assertTrue(saved.getValue().getAppreciation());
 		assertTrue(saved.getValue().getCommentEnabled());
 		assertTrue(saved.getValue().getTop());
 		assertFalse(saved.getValue().getRecommend());
+	}
+
+	@Test
+	void detectsOptionOnlyChanges() {
+		Blog draft = draft();
+		String previous = workflow.version(draft);
+		draft.setAppreciation(true);
+		assertThrows(PersistenceException.class, () -> workflow.publish(7L, previous, new PublishOptions()));
+		verifyNoInteractions(blogs);
 	}
 
 	@Test
@@ -57,9 +74,9 @@ class DraftWorkflowTest {
 		top.hyp.model.dto.Blog edit = new top.hyp.model.dto.Blog();
 		edit.setId(7L);
 		assertThrows(PersistenceException.class, () -> workflow.update(edit, version));
-		assertThrows(PersistenceException.class, () -> workflow.publish(7L, version, true, true, true));
+		assertThrows(PersistenceException.class, () -> workflow.publish(7L, version, new PublishOptions()));
 		when(mapper.lockDraft(7L)).thenReturn(null);
-		assertThrows(PersistenceException.class, () -> workflow.publish(7L, version, true, true, true));
+		assertThrows(PersistenceException.class, () -> workflow.publish(7L, version, new PublishOptions()));
 		verifyNoInteractions(blogs, drafts);
 	}
 }

@@ -30,9 +30,9 @@ export function saveDraft(blog) {
 	})
 }
 
-export function getDraftById(id) {
+export function getDraftSnapshot(id) {
 	return axios({
-		url: 'draft',
+		url: 'draft/snapshot',
 		method: 'GET',
 		params: {
 			id
@@ -40,12 +40,17 @@ export function getDraftById(id) {
 	})
 }
 
-export function updateDraft(blog) {
+export function updateDraft(blog, version) {
 	return axios({
 		url: 'draft',
 		method: 'PUT',
+		params: {version},
 		data: {
 			...blog
 		}
 	})
+}
+
+export function finishDraft(blog, version) {
+	return axios({url: 'draft/finish', method: 'POST', params: {version}, data: blog})
 }

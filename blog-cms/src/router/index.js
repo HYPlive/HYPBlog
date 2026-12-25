@@ -2,6 +2,7 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import getPageTitle from '@/util/get-page-title'
 import Layout from '@/layout'
+import {isAdmin} from '@/util/validate'
 
 Vue.use(VueRouter)
 
@@ -182,6 +183,46 @@ const routes = [
 		]
 	},
 	{
+		path: '/mcp',
+		name: 'Mcp',
+		component: Layout,
+		alwaysShow: true,
+		redirect: '/mcp/overview',
+		meta: {title: 'MCP 管理', icon: 'el-icon-connection', adminOnly: true},
+		children: [
+			{
+				path: 'overview',
+				name: 'McpOverview',
+				component: () => import('@/views/mcp/Overview'),
+				meta: {title: 'MCP 概览', icon: 'el-icon-data-analysis'}
+			},
+			{
+				path: 'authorizations',
+				name: 'McpAuthorizations',
+				component: () => import('@/views/mcp/Authorizations'),
+				meta: {title: '授权应用', icon: 'el-icon-key'}
+			},
+			{
+				path: 'tools',
+				name: 'McpTools',
+				component: () => import('@/views/mcp/Tools'),
+				meta: {title: '工具管理', icon: 'el-icon-setting'}
+			},
+			{
+				path: 'publish-defaults',
+				name: 'McpPublishDefaults',
+				component: () => import('@/views/mcp/PublishDefaults'),
+				meta: {title: '默认发布设置', icon: 'el-icon-s-operation'}
+			},
+			{
+				path: 'logs',
+				name: 'McpLogs',
+				component: () => import('@/views/mcp/Logs'),
+				meta: {title: '操作日志', icon: 'el-icon-document'}
+			}
+		]
+	},
+	{
 		path: '/system',
 		name: 'System',
 		redirect: '/system/account',
@@ -273,6 +314,8 @@ router.beforeEach((to, from, next) => {
 		//获取token
 		const tokenStr = window.localStorage.getItem('token')
 		if (!tokenStr) return next("/login")
+		// 同时检查父路由，防止访客通过子页面地址直接进入管理页面。
+		if (to.matched.some(route => route.meta.adminOnly) && !isAdmin()) return next('/dashboard')
 	}
 	document.title = getPageTitle(to.meta.title)
 	next()

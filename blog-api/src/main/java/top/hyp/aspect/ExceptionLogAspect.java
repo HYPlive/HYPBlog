@@ -60,9 +60,18 @@ public class ExceptionLogAspect {
 		String userAgent = request.getHeader("User-Agent");
 		String description = getDescriptionFromAnnotations(joinPoint);
 		String error = StringUtils.getStackTrace(e);
+		// 与正常操作日志保持一致，异常时也不将 MCP 请求正文写入参数字段。
 		ExceptionLog log = new ExceptionLog(uri, method, description, error, ip, userAgent);
-		Map<String, Object> requestParams = AopUtils.getRequestParams(joinPoint);
-		log.setParam(StringUtils.substring(JacksonUtils.writeValueAsString(requestParams), 0, 2000));
+		if (request.getHeader("X-MCP-Token") != null) {
+			log.setParam("[MCP]");
+		} else {
+		if (request.getHeader("X-MCP-Token") != null) {
+			log.setParam("[MCP]");
+		} else {
+			Map<String, Object> requestParams = AopUtils.getRequestParams(joinPoint);
+			log.setParam(StringUtils.substring(JacksonUtils.writeValueAsString(requestParams), 0, 2000));
+		}
+		}
 		return log;
 	}
 

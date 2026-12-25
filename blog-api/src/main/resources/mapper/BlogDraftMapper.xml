@@ -72,8 +72,10 @@
 
     <update id="updateDraft">
         update blog set title=#{title}, first_picture=#{firstPicture}, content=#{content}, description=#{description},
-        is_recommend=#{recommend}, is_published=#{published}, is_appreciation=#{appreciation}, is_comment_enabled=#{commentEnabled},
-        is_top=#{top}, update_time=#{updateTime}, views=#{views},
+        is_recommend=COALESCE(#{recommend},is_recommend), is_published=#{published},
+        is_appreciation=COALESCE(#{appreciation},is_appreciation),
+        is_comment_enabled=COALESCE(#{commentEnabled},is_comment_enabled),
+        is_top=COALESCE(#{top},is_top), update_time=#{updateTime}, views=#{views},
         words=#{words}, read_time=#{readTime}, category_id=#{category.id}, password=#{password}, status=#{status}
         where id=#{id} and status='DRAFT'
     </update>

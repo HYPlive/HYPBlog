@@ -14,7 +14,7 @@ import top.hyp.service.OperationLogService;
 import top.hyp.util.AopUtils;
 import top.hyp.util.IpAddressUtils;
 import top.hyp.util.JacksonUtils;
-import top.hyp.util.JwtUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import top.hyp.util.StringUtils;
 
 import javax.servlet.http.HttpServletRequest;
@@ -68,15 +68,21 @@ public class OperationLogAspect {
 	private OperationLog handleLog(ProceedingJoinPoint joinPoint, OperationLogger operationLogger, int times) {
 		ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
 		HttpServletRequest request = attributes.getRequest();
-		String username = JwtUtils.getTokenBody(request.getHeader("Authorization")).getSubject();
+		// 两种认证路径都已设置当前身份，MCP 请求没有管理员 JWT 可供解析。
+		String username = SecurityContextHolder.getContext().getAuthentication().getName();
 		String uri = request.getRequestURI();
 		String method = request.getMethod();
 		String description = operationLogger.value();
 		String ip = IpAddressUtils.getIpAddress(request);
 		String userAgent = request.getHeader("User-Agent");
 		OperationLog log = new OperationLog(username, uri, method, description, ip, times, userAgent);
-		Map<String, Object> requestParams = AopUtils.getRequestParams(joinPoint);
-		log.setParam(StringUtils.substring(JacksonUtils.writeValueAsString(requestParams), 0, 2000));
+		// MCP 工具可能提交完整草稿，通用操作日志只记录来源标记。
+		if (request.getHeader("X-MCP-Token") != null) {
+			log.setParam("[MCP]");
+		} else {
+			Map<String, Object> requestParams = AopUtils.getRequestParams(joinPoint);
+			log.setParam(StringUtils.substring(JacksonUtils.writeValueAsString(requestParams), 0, 2000));
+		}
 		return log;
 	}
 }

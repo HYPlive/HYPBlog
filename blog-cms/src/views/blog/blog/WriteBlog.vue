@@ -58,8 +58,9 @@
 			</el-row>
 
 			<el-form-item style="text-align: right;">
-				<el-button v-if="!$route.params.id || form.status === 'DRAFT'" @click="saveAsDraft">保存草稿</el-button>
-				<el-button type="primary" @click="dialogVisible=true">保存</el-button>
+				<el-button v-if="defaultsFailed" type="text" @click="loadDefaults">重新加载默认发布设置</el-button>
+				<el-button v-if="!$route.params.id || form.status === 'DRAFT'" :disabled="!defaultsReady || saving" @click="saveAsDraft">保存草稿</el-button>
+				<el-button type="primary" :disabled="!defaultsReady || saving" @click="dialogVisible=true">保存</el-button>
 			</el-form-item>
 		</el-form>
 
@@ -97,7 +98,7 @@
 			<!--底部-->
 			<span slot="footer">
 				<el-button @click="dialogVisible=false">取 消</el-button>
-				<el-button type="primary" @click="submit">保存</el-button>
+				<el-button type="primary" :loading="saving" @click="submit">保存</el-button>
 			</span>
 		</el-dialog>
 	</div>
@@ -106,7 +107,9 @@
 <script>
 	import Breadcrumb from "@/components/Breadcrumb";
 	import {getCategoryAndTag, saveBlog, getBlogById, updateBlog} from '@/api/blog'
-	import {saveDraft, getDraftById, updateDraft} from '@/api/draft'
+	import {saveDraft, getDraftSnapshot, updateDraft, finishDraft} from '@/api/draft'
+	import {getPublishDefaults} from '@/api/mcp'
+	import {isAdmin} from '@/util/validate'
 
 	const DEFAULT_FIRST_PICTURE = 'https://hyptest.cn/img/1.jpg'
 
@@ -118,6 +121,10 @@
 				categoryList: [],
 				tagList: [],
 				dialogVisible: false,
+				draftVersion: null,
+				defaultsReady: false,
+				saving: false,
+				defaultsFailed: false,
 				radio: 1,
 				form: {
 					title: '',
@@ -159,9 +166,26 @@
 			this.getData()
 			if (this.$route.params.id) {
 				this.getEditData(this.$route.params.id)
+			} else if (isAdmin()) {
+				this.loadDefaults()
+			} else {
+				this.defaultsReady = true
 			}
 		},
 		methods: {
+			// 仅新建时初始化四个开关。保留加载期间输入的内容，不把配置版本写进文章。
+			async loadDefaults() {
+				this.defaultsFailed = false
+				try {
+					const {data} = await getPublishDefaults()
+					for (const key of ['appreciation', 'recommend', 'commentEnabled', 'top']) {
+						this.form[key] = data[key]
+					}
+					this.defaultsReady = true
+				} catch {
+					this.defaultsFailed = true
+				}
+			},
 			getData() {
 				getCategoryAndTag().then(res => {
 					this.categoryList = res.data.categories
@@ -169,18 +193,20 @@
 				})
 			},
 			getEditData(id) {
-				const request = this.$route.name === 'EditDraft' ? getDraftById : getBlogById
+				const editingDraft = this.$route.name === 'EditDraft'
+				const request = editingDraft ? getDraftSnapshot : getBlogById
 				request(id).then(res => {
-					this.computeCategoryAndTag(res.data)
-					this.form = res.data
+					// 提交时携带打开编辑器时的版本，避免覆盖 AI 刚保存的内容或发布选项。
+					this.draftVersion = editingDraft ? res.data.version : null
+					const blog = editingDraft ? res.data.draft : res.data
+					// Vue 2 无法追踪赋值后直接新增的属性，先组装分类和标签再绑定表单。
+					this.form = {
+						...blog,
+						cate: blog.category ? blog.category.id : null,
+						tagList: (blog.tags || []).map(tag => tag.id)
+					}
+					this.defaultsReady = true
 					this.radio = this.form.published ? (this.form.password !== '' ? 3 : 1) : 2
-				})
-			},
-			computeCategoryAndTag(blog) {
-				blog.cate = blog.category ? blog.category.id : null
-				blog.tagList = []
-				;(blog.tags || []).forEach(item => {
-					blog.tagList.push(item.id)
 				})
 			},
 			countWords(content) {
@@ -221,60 +247,53 @@
 				return ''
 			},
 			saveAsDraft() {
-				this.form.status = 'DRAFT'
-				this.form.published = false
-				this.form.password = ''
-				if (this.$route.name === 'EditDraft') {
-					this.form.category = null
-					this.form.tags = null
-					updateDraft(this.form).then(res => {
-						this.msgSuccess(res.msg)
-						this.$router.push('/blog/draft/list')
-					})
-				} else {
-					saveDraft(this.form).then(res => {
-						this.msgSuccess(res.msg)
-						this.$router.push('/blog/draft/list')
-					})
-				}
+				this.save(true)
 			},
 			submit() {
-				if (this.radio === 3 && (this.form.password === '' || this.form.password === null)) {
-					return this.msgError("密码保护模式必须填写密码！")
+				if (this.radio === 3 && !this.form.password) {
+					return this.msgError('密码保护模式必须填写密码！')
 				}
 				this.$refs.formRef.validate(valid => {
-					if (valid) {
-						this.form.status = 'FINISHED'
-						if (this.radio === 2) {
-							this.form.appreciation = false
-							this.form.recommend = false
-							this.form.commentEnabled = false
-							this.form.top = false
-							this.form.published = false
-						} else {
-							this.form.published = true
-						}
-						if (this.radio !== 3) {
-							this.form.password = ''
-						}
-						if (this.$route.params.id) {
-							this.form.category = null
-							this.form.tags = null
-							updateBlog(this.form).then(res => {
-								this.msgSuccess(res.msg)
-								this.$router.push('/blog/list')
-							})
-						} else {
-							saveBlog(this.form).then(res => {
-								this.msgSuccess(res.msg)
-								this.$router.push('/blog/list')
-							})
-						}
-					} else {
+					if (!valid) {
 						this.dialogVisible = false
 						return this.msgError('请填写必要的表单项')
 					}
+					this.save(false)
 				})
+			},
+			async save(asDraft) {
+				if (this.saving || !this.defaultsReady) return
+				// 只在请求副本上转换可见性和关联字段，版本冲突或请求失败后保留编辑现场。
+				const data = {
+					...this.form,
+					category: null,
+					tags: null,
+					tagList: [...this.form.tagList],
+					status: asDraft ? 'DRAFT' : 'FINISHED',
+					published: !asDraft && this.radio !== 2,
+					password: !asDraft && this.radio === 3 ? this.form.password : ''
+				}
+				if (!asDraft && this.radio === 2) {
+					Object.assign(data, {appreciation: false, recommend: false, commentEnabled: false, top: false})
+				}
+				this.saving = true
+				try {
+					let result
+					if (this.$route.name === 'EditDraft') {
+						const request = asDraft ? updateDraft : finishDraft
+						result = await request(data, this.draftVersion)
+					} else if (asDraft) {
+						result = await saveDraft(data)
+					} else {
+						result = await (this.$route.params.id ? updateBlog(data) : saveBlog(data))
+					}
+					this.msgSuccess(result.msg)
+					this.$router.push(asDraft ? '/blog/draft/list' : '/blog/list')
+				} catch {
+					// 统一请求拦截器已显示错误，保留表单供用户核对。
+				} finally {
+					this.saving = false
+				}
 			}
 		}
 	}

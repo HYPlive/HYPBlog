@@ -14,6 +14,7 @@ import top.hyp.mapper.BlogDraftMapper;
 import top.hyp.service.BlogDraftService;
 import top.hyp.service.CategoryService;
 import top.hyp.service.PublicationDefaults;
+import top.hyp.service.PublishSettingsService;
 import top.hyp.service.TagService;
 import top.hyp.util.StringUtils;
 
@@ -28,6 +29,8 @@ public class BlogDraftServiceImpl implements BlogDraftService {
 	CategoryService categoryService;
 	@Autowired
 	TagService tagService;
+	@Autowired
+	PublishSettingsService publishSettings;
 
 	@Override
 	public List<Blog> getListByTitleAndCategoryId(String title, Integer categoryId) {
@@ -47,6 +50,8 @@ public class BlogDraftServiceImpl implements BlogDraftService {
 	@Transactional(rollbackFor = Exception.class)
 	@Override
 	public void saveDraft(top.hyp.model.dto.Blog blog) {
+		// 创建时把默认值写入草稿，后续修改全站配置不影响已保存的草稿。
+		publishSettings.current().fillMissing(blog);
 		prepareDraftBlog(blog);
 		Date date = new Date();
 		blog.setCreateTime(date);
@@ -93,10 +98,6 @@ public class BlogDraftServiceImpl implements BlogDraftService {
 			blog.setDescription("");
 		}
 		blog.setPublished(false);
-		blog.setRecommend(false);
-		blog.setAppreciation(false);
-		blog.setCommentEnabled(false);
-		blog.setTop(false);
 		blog.setPassword("");
 		blog.setViews(0);
 		int words = blog.getWords() == null || blog.getWords() < 0 ? countWords(blog.getContent()) : blog.getWords();

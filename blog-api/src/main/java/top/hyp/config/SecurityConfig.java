@@ -11,6 +11,8 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import top.hyp.service.LoginLogService;
+import top.hyp.mcp.McpAuthorizationService;
+import top.hyp.mcp.McpBridge;
 import top.hyp.service.impl.UserServiceImpl;
 
 /**
@@ -26,6 +28,10 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
 	LoginLogService loginLogService;
 	@Autowired
 	MyAuthenticationEntryPoint myAuthenticationEntryPoint;
+	@Autowired
+	McpBridge mcpBridge;
+	@Autowired
+	McpAuthorizationService mcpAuthorizations;
 
 	@Bean
 	public BCryptPasswordEncoder bCryptPasswordEncoder() {
@@ -49,6 +55,8 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
 				.authorizeRequests()
 				//放行获取网页标题后缀的请求
 				.antMatchers("/admin/webTitleSuffix").permitAll()
+				// 必须先于通用 GET 规则，避免访客读取客户端标识和授权详情。
+				.antMatchers("/admin/mcp/**").hasRole("admin")
 				//任何 /admin 开头的路径下的请求都需要经过JWT验证
 				.antMatchers(HttpMethod.GET, "/admin/**").hasAnyRole("admin", "visitor")
 				.antMatchers("/admin/**").hasRole("admin")
@@ -57,7 +65,8 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
 				.and()
 				//自定义JWT过滤器
 				.addFilterBefore(new JwtLoginFilter("/admin/login", authenticationManager(), loginLogService), UsernamePasswordAuthenticationFilter.class)
-				.addFilterBefore(new JwtFilter(), UsernamePasswordAuthenticationFilter.class)
+				// 同一过滤器分别处理 CMS 的管理员 JWT 和由同机 MCP 服务转发的访问令牌。
+				.addFilterBefore(new JwtFilter(mcpBridge, mcpAuthorizations), UsernamePasswordAuthenticationFilter.class)
 				//未登录时，返回json，在前端执行重定向
 				.exceptionHandling().authenticationEntryPoint(myAuthenticationEntryPoint);
 	}

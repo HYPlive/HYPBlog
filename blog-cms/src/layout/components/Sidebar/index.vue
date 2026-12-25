@@ -21,6 +21,7 @@
 
 <script>
 	import {mapGetters} from 'vuex'
+	import {isAdmin} from '@/util/validate'
 	import Logo from './Logo'
 	import SidebarItem from './SidebarItem'
 	import variables from '@/assets/styles/variables.scss'
@@ -38,7 +39,7 @@
 				'sidebar'
 			]),
 			routes() {
-				return this.$router.options.routes
+				return this.$router.options.routes.filter(route => !route.meta || !route.meta.adminOnly || isAdmin())
 			},
 			activeMenu() {
 				const route = this.$route

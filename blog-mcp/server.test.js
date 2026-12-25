@@ -50,6 +50,9 @@ test('stdio client → MCP → mock admin API', async t => {
       case 'POST /admin/draft/publish':
         assert.equal(url.searchParams.get('version'), version)
         assert.equal(url.searchParams.get('recommend'), 'true')
+        assert.equal(url.searchParams.get('appreciation'), 'false')
+        assert.equal(url.searchParams.has('top'), false)
+        assert.equal(url.searchParams.has('commentEnabled'), false)
         publishCount++
         draft.status = 'FINISHED'
         return send(7)
@@ -79,12 +82,17 @@ test('stdio client → MCP → mock admin API', async t => {
   assert.equal((await client.listPrompts()).prompts[0].name, 'write_blog')
   assert.deepEqual((await ok('list_taxonomy', {})).tags, tags)
   const input = { title: '测试', content: '# 文章', categoryId: 1, tagIds: [2] }
+  Object.assign(input, { appreciation: true, commentEnabled: true, recommend: false, top: true })
   assert.equal((await ok('create_draft', input)).id, 7)
   assert.equal((await ok('list_posts', { kind: 'drafts' })).total, 1)
   const first = await ok('get_draft', { id: 7 })
-  await ok('update_draft', { id: 7, version: first.version, title: '更新' })
+  assert.equal(first.appreciation, true)
+  await ok('update_draft', { id: 7, version: first.version, title: '更新', commentEnabled: false })
+  assert.equal(draft.appreciation, true)
+  assert.equal(draft.commentEnabled, false)
+  assert.equal(draft.top, true)
   assert.equal(draft.content, input.content)
-  const args = { id: 7, version: first.version, recommend: true }
+  const args = { id: 7, version: first.version, recommend: true, appreciation: false }
   assert.ok((await call('publish_draft', args)).isError)
   args.version = version
   assert.equal((await ok('publish_draft', args)).published, false)
